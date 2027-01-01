@@ -1,5 +1,6 @@
 package me.weishu.kernelsu.ui.screen.appprofile
 
+import android.os.Process
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -12,6 +13,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.dropUnlessResumed
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.CompletableDeferred
@@ -35,6 +38,7 @@ import me.weishu.kernelsu.ui.util.getSepolicy
 import me.weishu.kernelsu.ui.util.launchApp
 import me.weishu.kernelsu.ui.util.restartApp
 import me.weishu.kernelsu.ui.util.setSepolicy
+import me.weishu.kernelsu.ui.viewmodel.SuiAppModeViewModel
 import me.weishu.kernelsu.ui.viewmodel.SuperUserViewModel
 import me.weishu.kernelsu.ui.viewmodel.getTemplateInfoById
 
@@ -107,6 +111,15 @@ fun AppProfileScreen(uid: Int) {
     val showDynamicManagerSwitch = dynamicManagerAvailable && !primaryAppInfo.special &&
             (allowAnyDynamicManager || dynamicManagerChecked || isPresetManager)
 
+    // Root, shell and system uids are not app permission targets.
+    val suiSupported = !primaryAppInfo.special && uid % 100000 >= Process.FIRST_APPLICATION_UID
+    val suiViewModel = viewModel(key = "sui_app_mode:$uid") { SuiAppModeViewModel(uid) }
+    val suiState by suiViewModel.uiState.collectAsStateWithLifecycle()
+    LifecycleResumeEffect(suiViewModel, suiSupported) {
+        if (suiSupported) suiViewModel.load()
+        onPauseOrDispose { }
+    }
+
     val failToUpdateAppProfile = stringResource(R.string.failed_to_update_app_profile).format(primaryAppInfo.label)
     val failToUpdateSepolicy = stringResource(R.string.failed_to_update_sepolicy).format(primaryAppInfo.label)
     val suNotAllowed = stringResource(R.string.su_not_allowed).format(primaryAppInfo.label)
@@ -117,6 +130,14 @@ fun AppProfileScreen(uid: Int) {
     fun showMessage(message: String) {
         scope.launch {
             snackbarHost.showSnackbar(message)
+        }
+    }
+
+    val suiWriteFailed = stringResource(R.string.sui_write_failed)
+    LaunchedEffect(suiState.writeFailed) {
+        if (suiState.writeFailed) {
+            showMessage(suiWriteFailed)
+            suiViewModel.consumeWriteFailure()
         }
     }
 
@@ -134,6 +155,8 @@ fun AppProfileScreen(uid: Int) {
         dynamicManagerEnabled = !dynamicManagerBusy,
         compatSummary = compat?.first,
         rulesLoaded = rulesLoaded,
+        suiMode = suiState.mode,
+        suiEnabled = !suiState.busy,
     )
 
     val actions = AppProfileActions(
@@ -234,6 +257,7 @@ fun AppProfileScreen(uid: Int) {
                 }
             }
         },
+        onSuiModeChange = suiViewModel::setMode,
     )
 
     if (LocalUiSkin.current == UiSkin.COUI) {

@@ -2,6 +2,7 @@ package me.weishu.kernelsu.ui.screen.appprofile
 
 import androidx.compose.runtime.Immutable
 import me.weishu.kernelsu.Natives
+import me.weishu.kernelsu.data.model.SuiMode
 import me.weishu.kernelsu.ui.screen.superuser.GroupedApps
 
 @Immutable
@@ -16,6 +17,9 @@ data class AppProfileUiState(
     val dynamicManagerEnabled: Boolean = true,
     val compatSummary: String? = null,
     val rulesLoaded: Boolean = true,
+    /** Null while Sui cannot be managed, which leaves the page without its Sui tab. */
+    val suiMode: SuiMode? = null,
+    val suiEnabled: Boolean = true,
 ) {
     val isUidGroup get() = appGroup.apps.size > 1
 }
@@ -31,4 +35,5 @@ data class AppProfileActions(
     val onProfileChange: (Natives.Profile) -> Unit,
     val onCompatClick: () -> Unit,
     val onDynamicManagerChange: (Boolean) -> Unit,
+    val onSuiModeChange: (SuiMode) -> Unit,
 )
