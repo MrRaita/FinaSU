@@ -2,17 +2,22 @@ package me.weishu.kernelsu.ui.screen.appprofile
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -20,6 +25,9 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
@@ -28,6 +36,7 @@ import androidx.compose.material.icons.filled.Android
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.DropdownMenuGroup
 import androidx.compose.material3.SelectableDropdownMenuItem
@@ -47,7 +56,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -60,20 +72,25 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import me.weishu.kernelsu.Natives
 import me.weishu.kernelsu.R
+import me.weishu.kernelsu.data.model.SuiMode
 import me.weishu.kernelsu.ui.component.AppIconImage
 import me.weishu.kernelsu.ui.component.material.ExpressiveScaffold
 import me.weishu.kernelsu.ui.component.material.ExpressiveToggleButton
 import me.weishu.kernelsu.ui.component.material.FolkIconButton
 import me.weishu.kernelsu.ui.component.material.SegmentedColumn
 import me.weishu.kernelsu.ui.component.material.SegmentedListItem
+import me.weishu.kernelsu.ui.component.material.SegmentedRadioItem
 import me.weishu.kernelsu.ui.component.material.SegmentedSwitchItem
 import me.weishu.kernelsu.ui.component.material.SnackBarHost
 import me.weishu.kernelsu.ui.component.material.TopBarBackButton
+import me.weishu.kernelsu.ui.component.material.defaultSegmentedColors
 import me.weishu.kernelsu.ui.component.material.expressiveTopAppBarColors
 import me.weishu.kernelsu.ui.component.profile.AppProfileConfig
 import me.weishu.kernelsu.ui.component.profile.RootProfileConfig
 import me.weishu.kernelsu.ui.component.profile.TemplateConfig
 import me.weishu.kernelsu.ui.component.statustag.StatusTag
+import me.weishu.kernelsu.ui.screen.sui.labelRes
+import me.weishu.kernelsu.ui.theme.FolkMotion
 import me.weishu.kernelsu.ui.util.ownerNameForUid
 import me.weishu.kernelsu.ui.viewmodel.SuperUserViewModel
 
@@ -146,6 +163,8 @@ fun AppProfileScreenMaterial(
             compatSummary = state.compatSummary,
             onCompatClick = actions.onCompatClick,
             onDynamicManagerChange = actions.onDynamicManagerChange,
+            suiMode = state.suiMode,
+            onSuiModeChange = actions.onSuiModeChange,
         )
     }
 }
@@ -174,6 +193,8 @@ private fun AppProfileInner(
     onCompatClick: () -> Unit = {},
     onDynamicManagerChange: (Boolean) -> Unit = {},
     rulesLoaded: Boolean = true,
+    suiMode: SuiMode? = null,
+    onSuiModeChange: (SuiMode) -> Unit = {},
 ) {
     val isRootGranted = !isSpecialApp && profile.allowSu
     val userId = appUid / 100000
@@ -191,12 +212,16 @@ private fun AppProfileInner(
     }
     val nonRootMode = if (profile.nonRootUseDefault) Mode.Default else Mode.Custom
     val mode = if (isRootGranted) rootMode else nonRootMode
+    var suiSelected by rememberSaveable(appUid) { mutableStateOf(false) }
 
     Column(modifier = modifier) {
-        SegmentedColumn(
+        ProfileCards(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp),
+            suiMode = suiMode,
+            suiSelected = suiSelected,
+            onSelectSui = { suiSelected = it },
             content = buildList<@Composable () -> Unit> {
                 add {
                     SegmentedListItem(
@@ -281,6 +306,14 @@ private fun AppProfileInner(
             }
         )
 
+        if (suiMode != null && suiSelected) {
+            Column(Modifier.padding(bottom = 6.dp + 48.dp + 6.dp /* SnackBar height */)) {
+                SuiModes(suiMode, onSuiModeChange)
+                if (isUidGroup) AffectedApps(affectedApps)
+            }
+            return@Column
+        }
+
         Crossfade(targetState = isRootGranted, label = "") { current ->
             Column(
                 modifier = Modifier.padding(bottom = 6.dp + 48.dp + 6.dp /* SnackBar height */)
@@ -339,31 +372,130 @@ private fun AppProfileInner(
                         )
                     }
                 }
-                if (isUidGroup) {
-                    val appItems = affectedApps.map<SuperUserViewModel.AppInfo, @Composable () -> Unit> { app ->
-                        {
-                            SegmentedListItem(
-                                headlineContent = { Text(app.label) },
-                                supportingContent = { Text(app.displayIdentifier) },
-                                leadingContent = {
-                                    AppIconImage(
-                                        packageInfo = app.packageInfo,
-                                        label = app.label,
-                                        modifier = Modifier.size(36.dp)
-                                    )
-                                }
-                            )
-                        }
-                    }
-                    SegmentedColumn(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                        title = stringResource(R.string.app_profile_affects_following_apps),
-                        content = appItems
-                    )
-                }
+                if (isUidGroup) AffectedApps(affectedApps)
             }
         }
     }
+}
+
+@Composable
+private fun ProfileCards(
+    modifier: Modifier,
+    suiMode: SuiMode?,
+    suiSelected: Boolean,
+    onSelectSui: (Boolean) -> Unit,
+    content: List<@Composable () -> Unit>,
+) {
+    if (suiMode == null) {
+        SegmentedColumn(modifier = modifier, content = content)
+        return
+    }
+    SegmentedColumn(modifier = modifier, content = content.take(1))
+    ProfileTabs(modifier.padding(vertical = 8.dp), suiMode, suiSelected, onSelectSui)
+    if (!suiSelected) SegmentedColumn(modifier = modifier, content = content.drop(1))
+}
+
+@Composable
+private fun ProfileTabs(
+    modifier: Modifier,
+    suiMode: SuiMode,
+    suiSelected: Boolean,
+    onSelectSui: (Boolean) -> Unit,
+) {
+    val indicatorBias by animateFloatAsState(
+        targetValue = if (suiSelected) 1f else -1f,
+        animationSpec = FolkMotion.smoothSpring(),
+        label = "ProfileTabIndicator",
+    )
+    Box(
+        modifier = modifier
+            .background(defaultSegmentedColors().containerColor, RoundedCornerShape(16.dp))
+            .padding(4.dp),
+    ) {
+        Box(Modifier.matchParentSize(), contentAlignment = BiasAlignment(indicatorBias, 0f)) {
+            Box(
+                Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth(0.5f)
+                    .background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(12.dp))
+            )
+        }
+        Row(Modifier.selectableGroup()) {
+            ProfileTab(Icons.Filled.Security, stringResource(R.string.superuser), !suiSelected) { onSelectSui(false) }
+            ProfileTab(Icons.Filled.WaterDrop, suiTabLabel(suiMode), suiSelected) { onSelectSui(true) }
+        }
+    }
+}
+
+@Composable
+private fun RowScope.ProfileTab(icon: ImageVector, label: String, selected: Boolean, onClick: () -> Unit) {
+    val haptic = LocalHapticFeedback.current
+    val color = if (selected) {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    } else {
+        defaultSegmentedColors().contentColor
+    }
+    Row(
+        modifier = Modifier
+            .weight(1f)
+            // A ripple would show as a second box next to the sliding indicator.
+            .selectable(selected, interactionSource = null, indication = null, role = Role.Tab) {
+                haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                onClick()
+            }
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, modifier = Modifier.size(18.dp), tint = color)
+        Text(
+            text = label,
+            color = color,
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun SuiModes(selected: SuiMode, onSelect: (SuiMode) -> Unit) {
+    SegmentedColumn(modifier = Modifier.padding(horizontal = 16.dp)) {
+        SuiMode.entries.forEach { mode ->
+            item(key = mode) {
+                SegmentedRadioItem(
+                    title = stringResource(mode.labelRes),
+                    selected = mode == selected,
+                    onClick = { onSelect(mode) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AffectedApps(affectedApps: List<SuperUserViewModel.AppInfo>) {
+    val appItems = affectedApps.map<SuperUserViewModel.AppInfo, @Composable () -> Unit> { app ->
+        {
+            SegmentedListItem(
+                headlineContent = { Text(app.label) },
+                supportingContent = { Text(app.displayIdentifier) },
+                leadingContent = {
+                    AppIconImage(
+                        packageInfo = app.packageInfo,
+                        label = app.label,
+                        modifier = Modifier.size(36.dp)
+                    )
+                }
+            )
+        }
+    }
+    SegmentedColumn(
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        title = stringResource(R.string.app_profile_affects_following_apps),
+        content = appItems
+    )
 }
 
 @Composable

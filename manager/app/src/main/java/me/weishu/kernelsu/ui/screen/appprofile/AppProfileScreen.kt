@@ -12,6 +12,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.dropUnlessResumed
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.CompletableDeferred
@@ -23,6 +24,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import me.weishu.kernelsu.Natives
 import me.weishu.kernelsu.R
+import me.weishu.kernelsu.data.model.SuiMode
 import me.weishu.kernelsu.data.model.UiSkin
 import me.weishu.kernelsu.data.repository.SettingsRepositoryImpl
 import me.weishu.kernelsu.ui.LocalUiSkin
@@ -107,8 +109,23 @@ fun AppProfileScreen(uid: Int) {
     val showDynamicManagerSwitch = dynamicManagerAvailable && !primaryAppInfo.special &&
             (allowAnyDynamicManager || dynamicManagerChecked || isPresetManager)
 
+    // Root, shell and system uids are not app permission targets.
+    val suiSupported = !primaryAppInfo.special && uid % 100000 >= 10000
+    var suiMode by rememberSaveable(uid) { mutableStateOf<SuiMode?>(null) }
+    val suiLock = remember(uid) { Mutex() }
+    // Resumed only comes once the page transition has settled, which would show the tabs late.
+    LifecycleStartEffect(uid) {
+        val job = scope.launch {
+            if (suiSupported) suiLock.withLock {
+                suiMode = settingsRepo.suiAppMode(uid).getOrNull()?.let(SuiMode::of)
+            }
+        }
+        onStopOrDispose { job.cancel() }
+    }
+
     val failToUpdateAppProfile = stringResource(R.string.failed_to_update_app_profile).format(primaryAppInfo.label)
     val failToUpdateSepolicy = stringResource(R.string.failed_to_update_sepolicy).format(primaryAppInfo.label)
+    val failToUpdateSui = stringResource(R.string.sui_write_failed)
     val suNotAllowed = stringResource(R.string.su_not_allowed).format(primaryAppInfo.label)
     val failedToSetDynamicManager = stringResource(R.string.dynamic_manager_set_failed).format(primaryAppInfo.label)
     val failedToDelDynamicManager = stringResource(R.string.dynamic_manager_del_failed).format(primaryAppInfo.label)
@@ -134,6 +151,7 @@ fun AppProfileScreen(uid: Int) {
         dynamicManagerEnabled = !dynamicManagerBusy,
         compatSummary = compat?.first,
         rulesLoaded = rulesLoaded,
+        suiMode = suiMode,
     )
 
     val actions = AppProfileActions(
@@ -231,6 +249,17 @@ fun AppProfileScreen(uid: Int) {
                     // disturb the shell: re-read identity and re-probe root so the home layout and
                     // navigation stay consistent without restarting the app.
                     CapabilityRepository.refresh()
+                }
+            }
+        },
+        onSuiModeChange = { mode ->
+            scope.launch {
+                suiLock.withLock {
+                    if (settingsRepo.setSuiAppMode(uid, mode.flags).isSuccess) {
+                        suiMode = mode
+                    } else {
+                        showMessage(failToUpdateSui)
+                    }
                 }
             }
         },

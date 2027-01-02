@@ -128,6 +128,7 @@ interface SettingsRepository {
     suspend fun suiSettingsFlags(): Result<Int>
     suspend fun setSuiSettingsFlags(flags: Int): Result<Unit>
     suspend fun suiHiddenUids(): Result<List<Int>>
+    suspend fun suiAppMode(uid: Int): Result<Int>
     suspend fun setSuiAppMode(uid: Int, mode: Int): Result<Unit>
     suspend fun setFolkMountMode(mode: FolkMountMode): Result<Unit>
     suspend fun getNomountStatus(): Result<NomountStatus>

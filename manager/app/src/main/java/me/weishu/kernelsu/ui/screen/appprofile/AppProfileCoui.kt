@@ -46,6 +46,7 @@ import com.itos.coui.theme.CouiTheme
 import com.itos.coui.segmentbutton.SegmentedControl
 import me.weishu.kernelsu.Natives
 import me.weishu.kernelsu.R
+import me.weishu.kernelsu.data.model.SuiMode
 import me.weishu.kernelsu.ui.component.AppIconImage
 import me.weishu.kernelsu.ui.coui.CouiIconMapping
 import me.weishu.kernelsu.ui.component.coui.ExpressiveScaffold
@@ -55,6 +56,7 @@ import me.weishu.kernelsu.ui.component.coui.ManagerTopBarMenu
 import me.weishu.kernelsu.ui.component.coui.ManagerTopBarScrollBehavior
 import me.weishu.kernelsu.ui.component.coui.SegmentedColumn
 import me.weishu.kernelsu.ui.component.coui.SegmentedListItem
+import me.weishu.kernelsu.ui.component.coui.SegmentedRadioItem
 import me.weishu.kernelsu.ui.component.coui.SegmentedSwitchItem
 import me.weishu.kernelsu.ui.component.coui.TopBarBackButton
 import me.weishu.kernelsu.ui.component.coui.managerVerticalScroll
@@ -64,6 +66,7 @@ import me.weishu.kernelsu.ui.component.profile.AppProfileConfig
 import me.weishu.kernelsu.ui.component.profile.RootProfileConfig
 import me.weishu.kernelsu.ui.component.profile.TemplateConfig
 import me.weishu.kernelsu.ui.component.statustag.StatusTag
+import me.weishu.kernelsu.ui.screen.sui.labelRes
 import me.weishu.kernelsu.ui.util.ownerNameForUid
 import me.weishu.kernelsu.ui.viewmodel.SuperUserViewModel
 
@@ -132,6 +135,8 @@ fun AppProfileScreenCoui(
             compatSummary = state.compatSummary,
             onCompatClick = actions.onCompatClick,
             onDynamicManagerChange = actions.onDynamicManagerChange,
+            suiMode = state.suiMode,
+            onSuiModeChange = actions.onSuiModeChange,
         )
     }
 }
@@ -160,6 +165,8 @@ private fun AppProfileInner(
     onCompatClick: () -> Unit = {},
     onDynamicManagerChange: (Boolean) -> Unit = {},
     rulesLoaded: Boolean = true,
+    suiMode: SuiMode? = null,
+    onSuiModeChange: (SuiMode) -> Unit = {},
 ) {
     val isRootGranted = !isSpecialApp && profile.allowSu
     val userId = appUid / 100000
@@ -177,12 +184,16 @@ private fun AppProfileInner(
     }
     val nonRootMode = if (profile.nonRootUseDefault) Mode.Default else Mode.Custom
     val mode = if (isRootGranted) rootMode else nonRootMode
+    var suiSelected by rememberSaveable(appUid) { mutableStateOf(false) }
 
     Column(modifier = modifier) {
-        SegmentedColumn(
+        ProfileCards(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp),
+            suiMode = suiMode,
+            suiSelected = suiSelected,
+            onSelectSui = { suiSelected = it },
             content = buildList<@Composable () -> Unit> {
                 add {
                     SegmentedListItem(
@@ -267,6 +278,14 @@ private fun AppProfileInner(
             }
         )
 
+        if (suiMode != null && suiSelected) {
+            Column(Modifier.padding(bottom = 6.dp + 48.dp + 6.dp /* SnackBar height */)) {
+                SuiModes(suiMode, onSuiModeChange)
+                if (isUidGroup) AffectedApps(affectedApps)
+            }
+            return@Column
+        }
+
         Crossfade(targetState = isRootGranted, label = "") { current ->
             Column(
                 modifier = Modifier.padding(bottom = 6.dp + 48.dp + 6.dp /* SnackBar height */)
@@ -325,31 +344,76 @@ private fun AppProfileInner(
                         )
                     }
                 }
-                if (isUidGroup) {
-                    val appItems = affectedApps.map<SuperUserViewModel.AppInfo, @Composable () -> Unit> { app ->
-                        {
-                            SegmentedListItem(
-                                headlineContent = { Text(app.label) },
-                                supportingContent = { Text(app.displayIdentifier) },
-                                leadingContent = {
-                                    AppIconImage(
-                                        packageInfo = app.packageInfo,
-                                        label = app.label,
-                                        modifier = Modifier.size(36.dp)
-                                    )
-                                }
-                            )
-                        }
-                    }
-                    SegmentedColumn(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                        title = stringResource(R.string.app_profile_affects_following_apps),
-                        content = appItems
-                    )
-                }
+                if (isUidGroup) AffectedApps(affectedApps)
             }
         }
     }
+}
+
+@Composable
+private fun ProfileCards(
+    modifier: Modifier,
+    suiMode: SuiMode?,
+    suiSelected: Boolean,
+    onSelectSui: (Boolean) -> Unit,
+    content: List<@Composable () -> Unit>,
+) {
+    if (suiMode == null) {
+        SegmentedColumn(modifier = modifier, content = content)
+        return
+    }
+    SegmentedColumn(modifier = modifier, content = content.take(1))
+    val haptic = LocalHapticFeedback.current
+    SegmentedControl(
+        modifier = modifier.padding(vertical = 8.dp),
+        labels = listOf(stringResource(R.string.superuser), suiTabLabel(suiMode)),
+        selectedIndex = if (suiSelected) 1 else 0,
+        onSelected = { index ->
+            haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
+            onSelectSui(index == 1)
+        },
+        dark = CouiTheme.isDark,
+    )
+    if (!suiSelected) SegmentedColumn(modifier = modifier, content = content.drop(1))
+}
+
+@Composable
+private fun SuiModes(selected: SuiMode, onSelect: (SuiMode) -> Unit) {
+    SegmentedColumn(modifier = Modifier.padding(horizontal = 16.dp)) {
+        SuiMode.entries.forEach { mode ->
+            item(key = mode) {
+                SegmentedRadioItem(
+                    title = stringResource(mode.labelRes),
+                    selected = mode == selected,
+                    onClick = { onSelect(mode) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AffectedApps(affectedApps: List<SuperUserViewModel.AppInfo>) {
+    val appItems = affectedApps.map<SuperUserViewModel.AppInfo, @Composable () -> Unit> { app ->
+        {
+            SegmentedListItem(
+                headlineContent = { Text(app.label) },
+                supportingContent = { Text(app.displayIdentifier) },
+                leadingContent = {
+                    AppIconImage(
+                        packageInfo = app.packageInfo,
+                        label = app.label,
+                        modifier = Modifier.size(36.dp)
+                    )
+                }
+            )
+        }
+    }
+    SegmentedColumn(
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        title = stringResource(R.string.app_profile_affects_following_apps),
+        content = appItems
+    )
 }
 
 @Composable

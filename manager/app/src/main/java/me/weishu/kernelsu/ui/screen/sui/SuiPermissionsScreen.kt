@@ -51,6 +51,8 @@ fun SuiPermissionsScreen() {
     var editingDefault by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
+        // The view model outlives this page, and app profiles change the same permissions.
+        if (!uiState.loading) viewModel.load()
         withContext(Dispatchers.IO) { SuiPermissionHost.register() }
         // Without this grant a request arriving in the background is silent.
         if (!notificationsEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
